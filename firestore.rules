@@ -1,0 +1,43 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null; }
+    function isOwner() { return signed() && get(/databases/$(database)/documents/cfg/owner).data.uid == request.auth.uid; }
+    function member() { return signed() && exists(/databases/$(database)/documents/equipo/$(request.auth.uid)) && get(/databases/$(database)/documents/equipo/$(request.auth.uid)).data.activo == true; }
+    function rol() { return get(/databases/$(database)/documents/equipo/$(request.auth.uid)).data.rol; }
+    function adm() { return isOwner() || (member() && rol() == 'Gerente'); }
+    function jefe() { return adm() || (member() && rol() == 'Jefe/a de cocina'); }
+    function staff() { return isOwner() || (member() && rol() != 'Camarero/a'); }
+
+    match /cfg/owner {
+      allow read: if true;
+      allow create: if signed() && !exists(/databases/$(database)/documents/cfg/owner) && request.resource.data.uid == request.auth.uid;
+    }
+    match /cfg/catalogo { allow read: if isOwner() || member(); allow write: if jefe(); }
+    match /cfg/reservas { allow read: if isOwner() || member(); allow write: if adm(); }
+    match /equipo/{uid} {
+      allow read: if isOwner() || member();
+      allow write: if isOwner();
+    }
+    match /claves/{uid} {
+      allow read: if isOwner();
+      allow write: if isOwner() || (signed() && request.auth.uid == uid);
+    }
+    match /solicitudes/{id} {
+      allow read: if staff();
+      allow create: if staff() && request.resource.data.por == request.auth.uid;
+      allow update, delete: if jefe() || (staff() && resource.data.por == request.auth.uid);
+    }
+    match /pedidos/{id} {
+      allow read, create, update: if staff();
+      allow delete: if jefe();
+    }
+    match /stock/{u} { allow read, write: if staff(); }
+    match /reservas/{id} {
+      allow read: if isOwner() || member();
+      allow create, delete: if adm();
+      allow update: if adm() || (member() && rol() == 'Camarero/a' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['llego','llegoT','llegoPor']));
+    }
+    match /comprobantes/{id} { allow read, write: if adm(); }
+  }
+}
