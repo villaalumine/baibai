@@ -143,7 +143,7 @@ import {getFirestore,doc,collection,onSnapshot,getDoc,setDoc,updateDoc,addDoc,de
 const CFG={apiKey:"AIzaSyAS4ZDZ4SWwzogdIEUwrGqtps15IEEW3fg",authDomain:"baibai-gestion.firebaseapp.com",projectId:"baibai-gestion",storageBucket:"baibai-gestion.firebasestorage.app",messagingSenderId:"204770857223",appId:"1:204770857223:web:17c189480fdaa630f475a2"};
 const app=initializeApp(CFG),auth=getAuth(app),db=getFirestore(app);
 const auth2=getAuth(initializeApp(CFG,'altas'));
-const APP_V='2026-11-30a';
+const APP_V='2026-11-30b';
 
 /* ---------- unidades y roles ---------- */
 const UNIS=[
@@ -172,6 +172,7 @@ const dayKey=t=>{const d=new Date(t);return `${d.getFullYear()}-${String(d.getMo
 const kDate=k=>{const [y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d)};
 const shiftDay=(k,n)=>{const d=kDate(k);d.setDate(d.getDate()+n);return dayKey(d)};
 const diaLargo=k=>kDate(k).toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'long'});
+const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
 const diaCorto=k=>kDate(k).toLocaleDateString('es-AR',{weekday:'short',day:'numeric',month:'short'});
 const fechaHora=t=>new Date(t).toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'})+' '+hora(t);
 const hora=t=>new Date(t).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
@@ -399,7 +400,7 @@ function vReservas(){
   let h=`<div class="row sp"><div><h2>Reservas</h2><p class="sub">Bai Bai · restaurante</p></div>${canResEd()?`<button class="linkbtn" data-act="rvCfg">Ajustes</button>`:''}</div>
   <div class="row sp" style="margin:16px 0 8px"><button class="linkbtn" data-act="rvSem" data-id="-7" aria-label="Semana anterior">‹ Anterior</button><b class="sg" style="text-transform:capitalize">${kDate(ini).toLocaleDateString('es-AR',{month:'long'})}</b><button class="linkbtn" data-act="rvSem" data-id="7" aria-label="Semana siguiente">Siguiente ›</button></div>
   <div class="days">${[0,1,2,3,4,5,6].map(i=>{const k=shiftDay(ini,i),n=S.res.filter(r=>r.fecha===k&&r.estado!=='cancelada').reduce((a,r)=>a+num(r.personas),0),d=kDate(k);return `<button class="day ${k===dia?'on':''} ${k===hoy?'hoy':''}" data-act="rvDia" data-id="${k}"><span>${d.toLocaleDateString('es-AR',{weekday:'short'}).replace('.','')}</span><b>${d.getDate()}</b><i>${n?n+' p':'·'}</i></button>`}).join('')}</div>
-  <h3 style="margin:18px 0 10px;text-transform:capitalize">${dia===hoy?'Hoy · ':''}${diaLargo(dia)}</h3>
+  <h3 style="margin:18px 0 10px">${dia===hoy?'Hoy · '+diaLargo(dia):cap(diaLargo(dia))}</h3>
   <div class="card"><div class="row sp"><span class="lbl" style="margin:0">Cubiertos</span><b class="sg" style="font-size:20px">${pers} / ${cap}</b></div><div class="bar" style="margin-top:8px"><div style="width:${Math.min(100,pers/cap*100)}%${pers>cap?';background:var(--bad)':''}"></div></div>
   <p class="sub" style="margin-top:8px">${act.length} reserva${act.length===1?'':'s'}${pers?` · llegaron ${pl} de ${pers} personas`:''}${Object.keys(dsum).length?' · '+DIET.filter(([k])=>dsum[k]).map(([k,t])=>`${dsum[k]} ${t}`).join(' · '):''}</p></div>`;
   h+=`<div class="list" style="margin-top:12px">${L.map(rvCard).join('')||'<p class="empty">No hay reservas para este día.</p>'}</div>`;
