@@ -138,12 +138,14 @@ pre{white-space:pre-wrap;background:var(--bar);border-radius:12px;padding:12px;f
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,updatePassword} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import {getFirestore,doc,collection,onSnapshot,getDoc,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,limit,where} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import {getFirestore,doc,collection,onSnapshot,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,limit,where} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const CFG={apiKey:"AIzaSyAS4ZDZ4SWwzogdIEUwrGqtps15IEEW3fg",authDomain:"baibai-gestion.firebaseapp.com",projectId:"baibai-gestion",storageBucket:"baibai-gestion.firebasestorage.app",messagingSenderId:"204770857223",appId:"1:204770857223:web:17c189480fdaa630f475a2"};
 const app=initializeApp(CFG),auth=getAuth(app),db=getFirestore(app);
 const auth2=getAuth(initializeApp(CFG,'altas'));
-const APP_V='2026-11-30b';
+const APP_V='2026-11-30c';
+const AVISOS_URL='';// se completa cuando esté publicado el servicio en Cloudflare
+const VAPID_PUB='BE0eGImPKkJJeuLUdmVCH-O9VI9g5Sau2lElMRtlb1IyLpKvDi0xWjTRrq8WMxntEu-7NRRp2D8LNzfm9cwxyyA';
 
 /* ---------- unidades y roles ---------- */
 const UNIS=[
@@ -158,7 +160,7 @@ const UNIDADES=['kg','u','caja','bolsa','cajón','bulto','l','maple','docena','p
 const DOM_U='@usuarios.baibai.alumapp.com.ar';
 
 const S={stage:'boot',uid:null,owner:false,equipo:{},claves:{},cat:null,pedidos:[],sols:[],stock:{},res:[],rcfg:{},note:'',
-  uni:'',pedir:null,rec:{},conteo:{},stTab:'stock',q:'',rvDia:'',rvForm:null,rvComp:null,eqAlta:false,eqEdit:null,authMode:'login',claimName:'',pending:false};
+  uni:'',pedir:null,rec:{},conteo:{},stTab:'stock',q:'',rvDia:'',rvForm:null,rvComp:null,eqAlta:false,eqEdit:null,authMode:'login',claimName:'',pending:false,avisos:{},miSub:null,bk:null,bkRun:false};
 try{S.uni=localStorage.getItem('bb.uni')||''}catch(e){}
 
 const $=s=>document.querySelector(s);
@@ -248,7 +250,7 @@ function vInicio(){
     <div class="grid2"><a class="act" href="#pedidos"><span>Pedidos</span>${pend(u)?`<span class="tag">${pend(u)}</span>`:''}</a><a class="act" href="#stock"><span>Stock</span>${fl?`<span class="tag t-bad">${fl} bajo</span>`:''}</a></div>
     <a class="act" href="#reservas"><span>Reservas del restaurante · hoy</span><small>${rh.length} · ${pers} pers.</small></a>
   </div>`;
-  if(S.owner)h+=`<div class="lbl">Administración</div><div class="acts"><a class="act" href="#equipo"><span>Equipo y usuarios</span><small>${Object.values(S.equipo).filter(m=>m.rol!=='Dueño').length} personas</small></a></div>`;
+  if(S.owner)h+=`<div class="lbl">Administración</div><div class="acts"><a class="act" href="#equipo"><span>Equipo y usuarios</span><small>${Object.values(S.equipo).filter(m=>m.rol!=='Dueño').length} personas</small></a><button class="act" style="width:100%;border:0;font-weight:500;padding:14px 16px" data-act="bkSheet"><span>Copia de seguridad</span>${S.bk?`<small>${bkVence()?'<span class="tag t-warn">Vencida</span>':'Última: '+fechaHora(S.bk.t)}</small>`:'<span class="tag t-warn">Sin copia</span>'}</button></div>`;
   return h;
 }
 
@@ -300,6 +302,7 @@ async function guardarPedido(){
   const d=S.pedir,u=uni(),t=Date.now();
   if(!canSend()){
     await w(()=>addDoc(collection(db,'solicitudes'),{unidad:u,prov:d.prov,items,nota:d.nota.trim(),por:S.uid,creado:t,estado:'pendiente'}),'Listo, el jefe de cocina ya lo ve.');
+    avisar('sol',u,`Pedido de ${(me()?.nombre||'').split(' ')[0]} · ${uniOf(u).nombre}`,`${prov(d.prov)?.nombre||'Proveedor'} · ${items.length} producto${items.length>1?'s':''}`,'#pedidos');
     S.pedir=null;location.hash='#pedidos';return}
   const p={unidad:u,prov:d.prov,items,nota:d.nota.trim(),por:S.uid,creado:t,estado:'pendiente'};
   let ref;await w(async()=>{ref=await addDoc(collection(db,'pedidos'),p)});p.id=ref.id;
@@ -311,6 +314,7 @@ function enviarSheet(id,p0){const p=S.pedidos.find(x=>x.id===id)||p0||{};const v
   <div class="row">${v?.tel?`<button class="wa" style="flex:1" data-act="waPedido" data-id="${id}">Abrir WhatsApp</button>`:''}<button style="flex:1" data-act="copiar" data-id="${id}">Copiar texto</button></div>
   ${p.estado==='pendiente'?`<button class="full" style="margin-top:10px" data-act="marcarEnviado" data-id="${id}">Ya lo mandé</button>`:''}
   <button class="linkbtn full" style="margin-top:6px" data-act="cerrarSheet">Cerrar</button></div></div>`}
+const avEnviado=p=>avisar('ped',p.unidad,`Pedido mandado · ${uniOf(p.unidad).nombre}`,`${prov(p.prov)?.nombre||'Proveedor'} · ${p.items.length} producto${p.items.length>1?'s':''} · ${(me()?.nombre||'').split(' ')[0]}`,'#p-'+p.id);
 function vPedido(id){
   const p=S.pedidos.find(x=>x.id===id);if(!p)return '<p class="empty">No encontramos este pedido.</p>';
   const v=prov(p.prov),[t,c]=EST[p.estado]||['',''],r=p.recepcion;
@@ -338,6 +342,7 @@ async function guardarRec(id){
   const add={};p.items.forEach((i,k)=>{if(i.pid&&items[k].rec)add[i.pid]=stockOf(p.unidad,i.pid)+items[k].rec});
   if(Object.keys(add).length)await w(()=>setDoc(doc(db,'stock',p.unidad),{items:add,t},{merge:true}));
   delete S.rec[id];toast(dif?'Guardado con diferencias.':'Recibido. Stock actualizado.');render(true);
+  avisar('rec',p.unidad,`${dif?'Llegó con diferencias':'Llegó el pedido'} · ${uniOf(p.unidad).nombre}`,`${prov(p.prov)?.nombre||'Proveedor'} · recibió ${(me()?.nombre||'').split(' ')[0]}`,'#p-'+id);
 }
 
 /* ---------- stock y productos ---------- */
@@ -455,6 +460,7 @@ async function rvGuardar(){
   let id=d.id;
   await w(async()=>{if(id)await updateDoc(doc(db,'reservas',id),{...r,edit:Date.now(),editPor:S.uid});else{const ref=await addDoc(collection(db,'reservas'),{...r,creado:Date.now(),por:S.uid,llego:false});id=ref.id}
     if(S.rvComp)await setDoc(doc(db,'comprobantes',id),{img:S.rvComp,t:Date.now(),por:S.uid});else if(S.rvCompDel)await deleteDoc(doc(db,'comprobantes',id)).catch(()=>{})},'Reserva guardada');
+  if(!d.id)avisar('res','rest','Reserva nueva · Bai Bai',`${r.nombre} · ${r.personas} pers. · ${diaCorto(r.fecha)}${r.hora?' '+r.hora:''}`,'#reservas');
   S.rvDia=r.fecha;S.rvForm=null;S.rvComp=null;S.rvCompDel=false;S.rvCompLoaded=false;render(true);scrollTo(0,0);
 }
 
@@ -492,6 +498,92 @@ async function darAlta(f){
   S.eqAlta=false;render(true);
 }
 
+/* ---------- copia de seguridad (solo administrador) ---------- */
+const BK_COLS=['equipo','claves','solicitudes','pedidos','stock','reservas'],BK_CFG=['catalogo','reservas'],BK_DIAS=10,BK_PARTE=450000;
+const BK_TXT={equipo:'personas',solicitudes:'pedidos de cocineros',pedidos:'pedidos',stock:'unidades con stock',reservas:'reservas'};
+async function bkHacer(auto){
+  if(!S.owner||S.bkRun)return;S.bkRun=true;
+  try{
+    const data={app:'Bai Bai Gestión',v:APP_V,t:Date.now(),cols:{},cfg:{}};
+    for(const c of BK_COLS){const s=await getDocs(collection(db,c));data.cols[c]={};s.docs.forEach(d=>data.cols[c][d.id]=d.data())}
+    for(const c of BK_CFG){const s=await getDoc(doc(db,'cfg',c));if(s.exists())data.cfg[c]=s.data()}
+    const txt=JSON.stringify(data),partes=Math.ceil(txt.length/BK_PARTE)||1;
+    const prev=(await getDoc(doc(db,'backup','info'))).data()||{},slot=prev.slot==='a'?'b':'a';
+    for(let i=0;i<partes;i++)await setDoc(doc(db,'backup',`${slot}${i}`),{d:txt.slice(i*BK_PARTE,(i+1)*BK_PARTE)});
+    const resumen={};BK_COLS.forEach(c=>resumen[c]=Object.keys(data.cols[c]).length);resumen.proveedores=(data.cfg.catalogo?.proveedores||[]).length;resumen.productos=(data.cfg.catalogo?.productos||[]).length;
+    await setDoc(doc(db,'backup','info'),{t:data.t,slot,partes,bytes:txt.length,auto:!!auto,por:S.uid,v:APP_V,resumen});
+    if(prev.slot)for(let i=0;i<(prev.partes||0);i++)await deleteDoc(doc(db,'backup',`${prev.slot}${i}`)).catch(()=>{});
+    toast(auto?'Se hizo la copia de seguridad automática.':'Copia de seguridad hecha.');
+  }catch(e){console.error(e);if(!auto)toast('No se pudo hacer la copia: '+errMsg(e))}
+  finally{S.bkRun=false;if($('#bkSheet'))bkSheet();render()}
+}
+async function bkLeer(){const i=(await getDoc(doc(db,'backup','info'))).data();if(!i)return null;let txt='';for(let k=0;k<i.partes;k++){const s=await getDoc(doc(db,'backup',`${i.slot}${k}`));if(!s.exists())throw new Error('copia incompleta');txt+=s.data().d}return JSON.parse(txt)}
+async function bkDescargar(){try{const d=await bkLeer();if(!d){toast('Todavía no hay copia.');return}const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,1)],{type:'application/json'}));a.download=`baibai-copia-${dayKey(d.t)}.json`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}catch(e){toast('No se pudo descargar la copia.')}}
+async function bkRestaurar(){
+  if(!confirm('¿Volver los datos a como estaban en la copia? Se reemplazan proveedores, productos, stock, pedidos, reservas y equipo por los de la copia.'))return;
+  if(!confirm('Último aviso: lo que se cargó después de la copia y existe en la copia se pisa. ¿Seguimos?'))return;
+  S.bkRun=true;bkSheet();
+  try{const d=await bkLeer();if(!d)throw new Error('sin copia');
+    for(const c of BK_CFG)if(d.cfg[c])await setDoc(doc(db,'cfg',c),d.cfg[c]);
+    for(const c of BK_COLS)for(const[id,v]of Object.entries(d.cols[c]||{}))await setDoc(doc(db,c,id),v);
+    toast('Listo, los datos volvieron a la copia del '+fechaHora(d.t));
+  }catch(e){console.error(e);toast('No se pudo restaurar: '+errMsg(e))}
+  finally{S.bkRun=false;cerrarSheet();render(true)}
+}
+const bkVence=()=>!S.bk||Date.now()-S.bk.t>BK_DIAS*864e5;
+function bkSheet(){const i=S.bk,r=i?.resumen||{};
+  $('#sheet').innerHTML=`<div class="sheetbg" data-act="cerrarSheet"><div class="sheet" id="bkSheet" data-stop><h3>Copia de seguridad</h3>
+  <p class="sub">Se hace sola cada ${BK_DIAS} días cuando entrás vos, y cada copia pisa la anterior.</p>
+  <div class="card" style="margin-top:12px">${i?`<b>Última copia: ${fechaHora(i.t)}</b><p class="sub">${i.auto?'Automática':'Hecha a mano'} · próxima automática: ${diaCorto(dayKey(i.t+BK_DIAS*864e5))}</p><p class="hint">${[...Object.entries(BK_TXT).map(([k,t])=>`${r[k]||0} ${t}`),`${r.proveedores||0} proveedores`,`${r.productos||0} productos`].join(' · ')}</p>`:'<b>Todavía no hay ninguna copia.</b>'}</div>
+  <p class="hint">No guarda las fotos de los comprobantes de seña: esas quedan en la base de datos.</p>
+  <button class="pri full big" style="margin-top:14px" data-act="bkHacer" ${S.bkRun?'disabled':''}>${S.bkRun?'Trabajando…':'Hacer copia ahora'}</button>
+  ${i?`<button class="full" style="margin-top:10px" data-act="bkDescargar" ${S.bkRun?'disabled':''}>Descargar la copia al celular</button>
+  <button class="linkbtn danger full" style="margin-top:10px" data-act="bkRestaurar" ${S.bkRun?'disabled':''}>Volver los datos a esta copia</button>`:''}
+  <button class="linkbtn full" data-act="cerrarSheet">Cerrar</button></div></div>`}
+
+/* ---------- avisos al celular ---------- */
+const TIPOS={sol:'Pedidos de los cocineros al jefe',ped:'Pedidos mandados a proveedores',rec:'Pedidos que llegaron',res:'Reservas nuevas y canceladas'};
+const tiposDe=r=>r==='Dueño'||r==='Gerente'?['sol','ped','rec','res']:r==='Jefe/a de cocina'?['sol','ped','rec','res']:r==='Cocinero/a'?['ped','rec']:r==='Camarero/a'?['res']:[];
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const pushOK=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const unb64=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return Uint8Array.from(atob(s),c=>c.charCodeAt(0))};
+const subJSON=s=>{const j=s.toJSON();return {endpoint:j.endpoint,keys:{p256dh:j.keys.p256dh,auth:j.keys.auth},t:Date.now(),disp:esIOS?'iPhone':/Android/i.test(navigator.userAgent)?'Android':'Compu'}};
+async function avGuardarSub(sub){const cur=S.avisos[S.uid]||{};const subs=[subJSON(sub),...(cur.subs||[]).filter(x=>x.endpoint!==sub.endpoint)].slice(0,4);
+  await setDoc(doc(db,'avisos',S.uid),{subs,tipos:cur.tipos||{},t:Date.now()},{merge:true})}
+async function avChequear(){if(!AVISOS_URL||!pushOK()||Notification.permission!=='granted')return;try{const reg=await navigator.serviceWorker.ready;const sub=await reg.pushManager.getSubscription();S.miSub=sub?.endpoint||null;if(sub&&!(S.avisos[S.uid]?.subs||[]).some(x=>x.endpoint===sub.endpoint))await avGuardarSub(sub)}catch(e){console.warn('avisos',e)}}
+async function avActivar(){
+  try{const p=await Notification.requestPermission();if(p!=='granted'){toast('No diste permiso para los avisos. Se cambia en los ajustes del celular.');return}
+    const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();
+    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:unb64(VAPID_PUB)});
+    await avGuardarSub(sub);S.miSub=sub.endpoint;toast('Listo, en este celular te van a llegar los avisos.');
+  }catch(e){console.error(e);toast('No se pudieron activar los avisos en este celular.')}
+  perfilSheet();
+}
+async function avDesactivar(){try{const reg=await navigator.serviceWorker.ready;const sub=await reg.pushManager.getSubscription();const ep=sub?.endpoint||S.miSub;if(sub)await sub.unsubscribe();const cur=S.avisos[S.uid]||{};await setDoc(doc(db,'avisos',S.uid),{subs:(cur.subs||[]).filter(x=>x.endpoint!==ep)},{merge:true});S.miSub=null;toast('Avisos apagados en este celular.')}catch(e){toast('No se pudo apagar.')}perfilSheet()}
+async function avisar(tipo,unidad,title,body,url){
+  if(!AVISOS_URL)return;
+  try{
+    const subs=[];
+    for(const[uid,a]of Object.entries(S.avisos)){
+      if(uid===S.uid||!a.subs?.length)continue;const m=S.equipo[uid];if(!m||m.activo===false)continue;
+      if(!tiposDe(m.rol).includes(tipo)||a.tipos?.[tipo]===false)continue;
+      const todas=m.rol==='Dueño'||m.rol==='Gerente';if(!todas&&!(m.unidades||[]).includes(unidad))continue;
+      subs.push(...a.subs.map(({endpoint,keys})=>({endpoint,keys})));
+    }
+    if(!subs.length)return;
+    const tok=await auth.currentUser.getIdToken();
+    fetch(AVISOS_URL,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({subs,title,body,url,tag:tipo})}).catch(e=>console.warn('avisos',e));
+  }catch(e){console.warn('avisos',e)}
+}
+function avBloque(){
+  if(!AVISOS_URL)return `<div class="lbl">Avisos al celular</div><p class="hint">Todavía no están activados para la app.</p>`;
+  const L=tiposDe(S.owner?'Dueño':me()?.rol);if(!L.length)return '';
+  if(!pushOK())return `<div class="lbl">Avisos al celular</div><p class="hint">${esIOS&&!standalone()?'En iPhone: tocá Compartir › "Agregar a inicio", abrí la app desde el ícono nuevo y activá los avisos desde acá.':'Este navegador no puede recibir avisos.'}</p>`;
+  const on=!!S.miSub&&Notification.permission==='granted',t=S.avisos[S.uid]?.tipos||{};
+  return `<div class="lbl">Avisos en este celular</div>
+  ${on?`${L.map(k=>`<label class="ck"><input type="checkbox" data-avtipo="${k}" ${t[k]!==false?'checked':''}>${esc(TIPOS[k])}</label>`).join('')}<button class="full" style="margin-top:8px" data-act="avOff">Apagar avisos en este celular</button>`
+  :`<button class="pri full" data-act="avOn">Activar avisos en este celular</button>${Notification.permission==='denied'?'<p class="hint">El celular tiene los avisos bloqueados para esta app: habilitalos en los ajustes del celular.</p>':''}`}`}
+
 /* ---------- render ---------- */
 const VIEWS=()=>esCam()?['inicio','reservas']:['inicio','pedidos','pedir','stock','reservas',...(S.owner?['equipo']:[])];
 function render(force){
@@ -523,6 +615,7 @@ const cerrarSheet=()=>{$('#sheet').innerHTML=''};
 function perfilSheet(){
   $('#sheet').innerHTML=`<div class="sheetbg" data-act="cerrarSheet"><div class="sheet" data-stop><h3>${esc(me()?.nombre||'')}</h3><p class="sub">${esc(rol())}${me()?.usuario?' · usuario '+esc(me().usuario):''}</p>
   <form data-form="clave" style="margin-top:8px"><label for="pf-c">Nueva contraseña</label><input id="pf-c" name="clave" type="password" minlength="6" required autocomplete="new-password"><button class="full" style="margin-top:10px" type="submit">Cambiar contraseña</button></form>
+  ${avBloque()}
   <button class="danger full" style="margin-top:16px" data-act="salir">Salir de la app</button><button class="linkbtn full" data-act="cerrarSheet">Cerrar</button>
   <p class="hint" style="text-align:center;margin-top:10px">Bai Bai Gestión · versión ${APP_V} · hecha con Alumapp</p></div></div>`}
 function uniSheet(){const L=myUnis();
@@ -539,6 +632,12 @@ document.addEventListener('click',async e=>{
   if(a==='modo'){S.authMode=id;S.note='';render(true);return}
   if(a==='perfil'){perfilSheet();return}
   if(a==='uniSheet'){uniSheet();return}
+  if(a==='bkSheet'){bkSheet();return}
+  if(a==='bkHacer'){bkSheet();bkHacer(false);setTimeout(bkSheet,30);return}
+  if(a==='bkDescargar'){bkDescargar();return}
+  if(a==='bkRestaurar'){bkRestaurar();return}
+  if(a==='avOn'){t.disabled=true;avActivar();return}
+  if(a==='avOff'){t.disabled=true;avDesactivar();return}
   if(a==='setUni'){S.uni=id;try{localStorage.setItem('bb.uni',id)}catch(x){}if(S.pedir)S.pedir=null;cerrarSheet();render(true);return}
   // pedidos
   if(a==='pedProv'){if(!S.pedir)nuevoPedir();S.pedir.prov=id||null;S.pedir.qty={};S.q='';render(true);scrollTo(0,0);return}
@@ -550,9 +649,9 @@ document.addEventListener('click',async e=>{
   if(a==='solRechazar'){if(!confirm('¿Descartar este pedido del cocinero?'))return;w(()=>updateDoc(doc(db,'solicitudes',id),{estado:'descartado',por2:S.uid}),'Descartado').catch(()=>{});return}
   if(a==='pedirFaltantes'){const fl=faltan(uni());const pv=fl[0]?.prov;nuevoPedir(pv);fl.filter(p=>p.prov===pv).forEach(p=>S.pedir.qty[p.id]=String(Math.max(0,minOf(p,uni())-stockOf(uni(),p.id))));location.hash='#pedir';if(new Set(fl.map(p=>p.prov)).size>1)setTimeout(()=>toast('Arrancamos por '+(prov(pv)?.nombre||'')+'. Después hacé los otros proveedores.'),300);return}
   if(a==='enviarSheet'){enviarSheet(id);return}
-  if(a==='waPedido'){const p=S.pedidos.find(x=>x.id===id);if(!p)return;abrirWA(waUrl(prov(p.prov)?.tel,msgPedido(p)));if(p.estado==='pendiente')updateDoc(doc(db,'pedidos',id),{estado:'enviado',enviado:Date.now(),envPor:S.uid}).catch(()=>{});cerrarSheet();return}
+  if(a==='waPedido'){const p=S.pedidos.find(x=>x.id===id);if(!p)return;abrirWA(waUrl(prov(p.prov)?.tel,msgPedido(p)));if(p.estado==='pendiente'){updateDoc(doc(db,'pedidos',id),{estado:'enviado',enviado:Date.now(),envPor:S.uid}).catch(()=>{});avEnviado(p)}cerrarSheet();return}
   if(a==='copiar'){const p=S.pedidos.find(x=>x.id===id);try{await navigator.clipboard.writeText(msgPedido(p));toast('Texto copiado')}catch(x){toast('No se pudo copiar')}return}
-  if(a==='marcarEnviado'){w(()=>updateDoc(doc(db,'pedidos',id),{estado:'enviado',enviado:Date.now(),envPor:S.uid}),'Marcado como enviado').catch(()=>{});cerrarSheet();return}
+  if(a==='marcarEnviado'){const p=S.pedidos.find(x=>x.id===id);w(()=>updateDoc(doc(db,'pedidos',id),{estado:'enviado',enviado:Date.now(),envPor:S.uid}),'Marcado como enviado').then(()=>p&&avEnviado(p)).catch(()=>{});cerrarSheet();return}
   if(a==='recibir'){const p=S.pedidos.find(x=>x.id===id);S.rec[id]={items:p.items.map(i=>String(i.cant)),nota:''};render(true);scrollTo(0,0);return}
   if(a==='recCancelar'){delete S.rec[id];render(true);return}
   if(a==='recGuardar'){t.disabled=true;guardarRec(id).catch(()=>{}).finally(()=>t.disabled=false);return}
@@ -574,7 +673,7 @@ document.addEventListener('click',async e=>{
   if(a==='rvCerrar'){S.rvForm=null;S.rvComp=null;render(true);scrollTo(0,0);return}
   if(a==='rvDiet'){const d=S.rvForm;d.diet=d.diet||{};d.diet[id]=Math.max(0,num(d.diet[id])+num(t.dataset.n));if(num(d.personas)&&Object.values(d.diet).reduce((x,y)=>x+num(y),0)>num(d.personas)){d.diet[id]--;toast('Son más que las personas de la reserva.')}render(true);return}
   if(a==='rvGuardar'){t.disabled=true;rvGuardar().catch(()=>{}).finally(()=>t.disabled=false);return}
-  if(a==='rvCancelar'||a==='rvReactivar'){const est=a==='rvCancelar'?'cancelada':'activa';await w(()=>updateDoc(doc(db,'reservas',S.rvForm.id),{estado:est}),est==='cancelada'?'Reserva cancelada':'Reserva reactivada').catch(()=>{});S.rvForm=null;render(true);return}
+  if(a==='rvCancelar'||a==='rvReactivar'){const est=a==='rvCancelar'?'cancelada':'activa';{const r=S.rvForm;if(est==='cancelada')avisar('res','rest','Reserva cancelada · Bai Bai',`${r.nombre} · ${r.personas} pers. · ${diaCorto(r.fecha)}${r.hora?' '+r.hora:''}`,'#reservas')}await w(()=>updateDoc(doc(db,'reservas',S.rvForm.id),{estado:est}),est==='cancelada'?'Reserva cancelada':'Reserva reactivada').catch(()=>{});S.rvForm=null;render(true);return}
   if(a==='rvBorrar'){if(!confirm('¿Borrar la reserva? No se puede deshacer.'))return;const rid0=S.rvForm.id;await w(async()=>{await deleteDoc(doc(db,'reservas',rid0));await deleteDoc(doc(db,'comprobantes',rid0)).catch(()=>{})},'Reserva borrada').catch(()=>{});S.rvForm=null;render(true);return}
   if(a==='rvCompVer'){try{const s=await getDoc(doc(db,'comprobantes',S.rvForm.id));if(s.exists()){S.rvComp=null;S.rvCompLoaded=true;$('#sheet').innerHTML=`<div class="sheetbg" data-act="cerrarSheet"><div class="sheet" data-stop><h3>Comprobante</h3><img class="comp" src="${s.data().img}" alt="Comprobante de la seña"><button class="full" style="margin-top:12px" data-act="cerrarSheet">Cerrar</button></div></div>`}else toast('No se encontró el comprobante.')}catch(x){toast(errMsg(x))}return}
   if(a==='rvCompBorrar'){S.rvComp=null;S.rvCompDel=true;S.rvForm.comp=false;render(true);return}
@@ -601,6 +700,7 @@ document.addEventListener('input',e=>{const t=e.target;
 });
 document.addEventListener('change',async e=>{const t=e.target;
   if(t.matches('[data-xu]')){S.pedir.extra[t.dataset.xu].u=t.value;return}
+  if(t.matches('[data-avtipo]')){setDoc(doc(db,'avisos',S.uid),{tipos:{[t.dataset.avtipo]:t.checked}},{merge:true}).catch(()=>toast('No se pudo guardar.'));return}
   if(t.matches('[data-rvck]')){S.rvForm[t.dataset.rvck]=t.checked;return}
   if(t.matches('[data-rvfile]')&&t.files[0]){try{S.rvComp=await comprimir(t.files[0]);S.rvCompDel=false;render(true)}catch(x){toast('No se pudo leer la foto.')}return}
 });
@@ -641,10 +741,13 @@ function subscribe(){
     subs.push(onSnapshot(query(collection(db,'solicitudes'),orderBy('creado','desc'),limit(200)),s=>{S.sols=s.docs.map(d=>({id:d.id,...d.data()}));render()},e=>console.warn('sol',e)));
     subs.push(onSnapshot(collection(db,'stock'),s=>{S.stock={};s.docs.forEach(d=>S.stock[d.id]=d.data());render()},e=>console.warn('stock',e)));
   }
+  let avPrimera=true;
+  subs.push(onSnapshot(collection(db,'avisos'),s=>{S.avisos={};s.docs.forEach(d=>S.avisos[d.id]=d.data());if(avPrimera){avPrimera=false;avChequear()}},e=>console.warn('avisos',e)));
+  if(S.owner){let bkPrimera=true;subs.push(onSnapshot(doc(db,'backup','info'),s=>{S.bk=s.exists()?s.data():null;render();if(bkPrimera){bkPrimera=false;if(bkVence())setTimeout(()=>bkHacer(true),6000)}},e=>console.warn('backup',e)))}
   if(S.owner)subs.push(onSnapshot(collection(db,'claves'),s=>{S.claves={};s.docs.forEach(d=>S.claves[d.id]=d.data().clave);render()},e=>console.warn('claves',e)));
 }
 onAuthStateChanged(auth,async u=>{
-  subs.forEach(f=>f());subs=[];S.uid=u?.uid||null;S.owner=false;S.equipo={};S.cat=null;S.pedidos=[];S.sols=[];S.res=[];S.stock={};S.claves={};
+  subs.forEach(f=>f());subs=[];S.uid=u?.uid||null;S.owner=false;S.equipo={};S.cat=null;S.pedidos=[];S.sols=[];S.res=[];S.stock={};S.claves={};S.avisos={};S.bk=null;S.miSub=null;
   if(!u){S.stage='login';render(true);try{S.hayOwner=(await getDoc(doc(db,'cfg','owner'))).exists()}catch(x){S.hayOwner=true}render(true);return}
   S.stage='boot';render(true);
   try{

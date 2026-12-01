@@ -39,5 +39,10 @@ service cloud.firestore {
       allow update: if adm() || (member() && rol() == 'Camarero/a' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['llego','llegoT','llegoPor']));
     }
     match /comprobantes/{id} { allow read, write: if adm(); }
+    match /avisos/{uid} {
+      allow read: if isOwner() || member();
+      allow write: if (isOwner() || member()) && request.auth.uid == uid;
+    }
+    match /backup/{id} { allow read, write: if isOwner(); }
   }
 }
